@@ -85,3 +85,27 @@ Note this does **not** rewrite reminders created before this update — any
 existing future-dated reminder still displays four hours later than it was
 meant. There are very few of these; the simplest fix is to open each one and
 re-save the date.
+
+---
+
+## Running it locally first (optional, recommended)
+
+The repo is set up for a throwaway local Supabase, so the five changes can be
+clicked through without touching the hosted project or its data.
+
+Prerequisites: Docker (on Windows, Docker Desktop needs WSL2 —
+`wsl --install --no-distribution` from an Administrator prompt, then restart).
+
+    npx supabase start          # local Postgres + auth on 127.0.0.1:54321
+    npx supabase db reset       # applies migrations 0001-0007 to the LOCAL db
+
+Put the local URL and keys that `supabase start` prints into `.env.local`, then
+seed demo clients and sign-in accounts:
+
+    npm run seed                # logins printed at the end, password Demo-Pass-2026!
+    npm run dev                 # http://localhost:3000
+
+**Careful:** this checkout is linked to the hosted `clienteling` project, so
+never run `supabase db push` or `supabase db reset --linked` while testing —
+both target the hosted database. `supabase start`, `supabase db reset` and
+`supabase stop` are local-only and safe.
