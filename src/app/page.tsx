@@ -5,6 +5,7 @@ import { dubaiDayBounds, dueTime, overdueDays } from '@/lib/day';
 import { latestPerClient, noteWrittenAt } from '@/lib/notes';
 import { completeReminder } from './home-actions';
 import StageBadge from '@/components/StageBadge';
+import { phoneLabel } from '@/lib/client-record';
 import type { Stage } from '@/lib/types';
 
 type Client = { id: string; full_name: string; phone_e164: string | null; stage: Stage };
@@ -189,8 +190,13 @@ export default async function TodayPage() {
                     <p className="truncate text-base font-semibold text-ink" dir="auto">
                       {p.full_name || 'Unnamed'}
                     </p>
-                    <p className="mt-0.5 truncate text-sm text-muted" dir="ltr">
-                      {p.phone_e164}
+                    <p
+                      className={`mt-0.5 truncate text-sm ${
+                        p.phone_e164 ? 'text-muted' : 'text-muted italic'
+                      }`}
+                      dir="ltr"
+                    >
+                      {phoneLabel(p.phone_e164)}
                     </p>
                   </div>
                   <StageBadge stage={p.stage} />
