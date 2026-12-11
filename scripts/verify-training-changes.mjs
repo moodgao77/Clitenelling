@@ -21,21 +21,14 @@ if (!/127\.0\.0\.1|localhost/.test(url)) {
 }
 
 const results = [];
-const pass = (name, detail = '') => {
-  results.push({ ok: true, name, detail });
-  console.log(`  PASS  ${name}${detail ? ` — ${detail}` : ''}`);
-};
-const fail = (name, detail) => {
-  results.push({ ok: false, name, detail });
-  console.log(`  FAIL  ${name} — ${detail}`);
-};
-
 async function check(name, fn) {
   try {
     const detail = await fn();
-    pass(name, detail);
+    results.push({ ok: true, name, detail });
+    console.log(`  PASS  ${name}${detail ? ` — ${detail}` : ''}`);
   } catch (err) {
-    fail(name, err.message.split('\n')[0]);
+    results.push({ ok: false, name, detail: err.message.split('\n')[0] });
+    console.log(`  FAIL  ${name} — ${err.message.split('\n')[0]}`);
   }
 }
 
@@ -47,8 +40,15 @@ const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
 page.setDefaultTimeout(15000);
 
+// Scoped locators — several of these labels appear more than once on the page.
+const addNoteForm = () => page.locator('form').filter({ has: page.locator('textarea[name="note"]') });
+const noteCard = (text) => page.locator('li').filter({ hasText: text }).first();
+const addActivityForm = () =>
+  page.locator('form').filter({ has: page.locator('select[name="type"]') });
+const wishForm = () => page.locator('form').filter({ has: page.locator('input[name="piece"]') });
+const reminderCard = (text) => page.locator('li').filter({ hasText: text }).first();
+
 try {
-  // ---------------------------------------------------------------- sign in
   await page.goto(`${BASE}/login`);
   await page.fill('input[name="email"]', EMAIL);
   await page.fill('input[name="password"]', PASSWORD);
@@ -61,10 +61,12 @@ try {
 
   await check('new contact form no longer marks phone as required', async () => {
     await page.goto(`${BASE}/people/new`);
-    const required = await page.getAttribute('input[name="phone"]', 'required');
-    if (required !== null) throw new Error('phone input is still required');
-    const hint = await page.textContent('body');
-    if (!hint.includes('rather not share')) throw new Error('no hint about leaving phone empty');
+    if ((await page.getAttribute('input[name="phone"]', 'required')) !== null) {
+      throw new Error('phone input is still required');
+    }
+    if (!(await page.textContent('body')).includes('rather not share')) {
+      throw new Error('no hint about leaving phone empty');
+    }
     return 'phone optional, hint shown';
   });
 
@@ -91,9 +93,9 @@ try {
     await page.goto(`${BASE}/people/new`);
     await page.click('button[type="submit"]');
     await page.waitForSelector('[role="alert"]');
-    const msg = await page.textContent('[role="alert"]');
+    const msg = (await page.textContent('[role="alert"]')).trim();
     if (!/name or a phone/i.test(msg)) throw new Error(`unexpected error: ${msg}`);
-    return msg.trim();
+    return msg;
   });
 
   // ================================================== 1. editing after saving
@@ -113,61 +115,66 @@ try {
     await page.fill('input[name="phone"]', '0509998877');
     await page.click('button:has-text("Save changes")');
     await page.waitForSelector('text=+971509998877');
-    const body = await page.textContent('body');
-    if (!body.includes('Message on WhatsApp')) throw new Error('WhatsApp button did not come back');
+    if (!(await page.textContent('body')).includes('Message on WhatsApp')) {
+      throw new Error('WhatsApp button did not come back');
+    }
     return 'normalised to +971509998877, WhatsApp button restored';
   });
 
   await check('adds a dated note', async () => {
     await page.fill('textarea[name="note"]', 'First call: wants ivory, size M.');
-    await page.click('button:has-text("Save note")');
+    await addNoteForm().locator('button:has-text("Save note")').click();
     await page.waitForSelector('text=First call: wants ivory');
     return 'note saved and listed';
   });
 
   await check('edits that note', async () => {
-    await page.click('summary:has-text("Edit") >> nth=0');
-    const box = page.locator('textarea[name="body"]').first();
-    await box.fill('Corrected: wants ivory, size L.');
-    await page.click('button:has-text("Save note")');
+    const card = noteCard('First call: wants ivory');
+    await card.locator('summary:text-is("Edit")').click();
+    await card.locator('textarea[name="body"]').fill('Corrected: wants ivory, size L.');
+    await card.locator('button:has-text("Save note")').click();
     await page.waitForSelector('text=Corrected: wants ivory, size L.');
-    const body = await page.textContent('body');
-    if (body.includes('wants ivory, size M')) throw new Error('old text still present');
+    if ((await page.textContent('body')).includes('wants ivory, size M')) {
+      throw new Error('old text still present');
+    }
     return 'note text replaced';
   });
 
   await check('deletes a note', async () => {
     await page.fill('textarea[name="note"]', 'Note to be deleted.');
-    await page.click('button:has-text("Save note")');
+    await addNoteForm().locator('button:has-text("Save note")').click();
     await page.waitForSelector('text=Note to be deleted.');
-    const note = page.locator('li', { hasText: 'Note to be deleted.' }).first();
-    await note.locator('summary:has-text("Edit")').click();
-    await note.locator('button:has-text("Delete this note")').click();
+    const card = noteCard('Note to be deleted.');
+    await card.locator('summary:text-is("Edit")').click();
+    await card.locator('button:has-text("Delete this note")').click();
     await page.waitForSelector('text=Note to be deleted.', { state: 'detached' });
     return 'note removed';
   });
 
-  await check('adds a reminder, then reschedules it', async () => {
+  await check('adds a reminder, then reschedules it keeping the time', async () => {
     await page.click('summary:has-text("Add follow-up or note")');
-    await page.fill('input[name="title"]', 'Call about Eid collection');
-    await page.fill('input[name="dueAt"]', '2027-02-10T10:00');
-    await page.click('button:has-text("Add")');
+    const form = addActivityForm();
+    await form.locator('input[name="title"]').fill('Call about Eid collection');
+    await form.locator('input[name="dueAt"]').fill('2027-02-10T10:00');
+    await form.locator('button:text-is("Add")').click();
     await page.waitForSelector('text=Call about Eid collection');
 
-    await page.click('summary:has-text("Edit reminder")');
-    const shown = await page.inputValue('input[name="dueAt"] >> nth=-1');
+    const card = reminderCard('Call about Eid collection');
+    await card.locator('summary:has-text("Edit reminder")').click();
+    const shown = await card.locator('input[name="dueAt"]').inputValue();
     if (!shown.startsWith('2027-02-10T10:00')) {
       throw new Error(`reminder time shifted on edit: showed ${shown}`);
     }
-    await page.fill('input[name="title"] >> nth=-1', 'Call about Ramadan collection');
-    await page.click('button:has-text("Save reminder")');
+    await card.locator('input[name="title"]').fill('Call about Ramadan collection');
+    await card.locator('button:has-text("Save reminder")').click();
     await page.waitForSelector('text=Call about Ramadan collection');
     return `retitled; 10:00 round-tripped as ${shown}`;
   });
 
   await check('deletes a reminder', async () => {
-    await page.click('summary:has-text("Edit reminder")');
-    await page.click('button:has-text("Delete reminder")');
+    const card = reminderCard('Call about Ramadan collection');
+    await card.locator('summary:has-text("Edit reminder")').click();
+    await card.locator('button:has-text("Delete reminder")').click();
     await page.waitForSelector('text=Call about Ramadan collection', { state: 'detached' });
     return 'reminder removed';
   });
@@ -177,10 +184,11 @@ try {
 
   await check('adds a piece, size and reminder date', async () => {
     await page.click('summary:has-text("Add a piece she is waiting for")');
-    await page.fill('input[name="piece"]', 'Ivory kaftan');
-    await page.fill('input[name="size"]', 'M');
-    await page.fill('input[name="reminderOn"]', '2027-03-14');
-    await page.click('button:has-text("Add to wish list")');
+    const form = wishForm();
+    await form.locator('input[name="piece"]').fill('Ivory kaftan');
+    await form.locator('input[name="size"]').fill('M');
+    await form.locator('input[name="reminderOn"]').fill('2027-03-14');
+    await form.locator('button:has-text("Add to wish list")').click();
     await page.waitForSelector('text=Ivory kaftan');
     const body = await page.textContent('body');
     if (!body.includes('size M')) throw new Error('size not shown');
@@ -189,8 +197,7 @@ try {
   });
 
   await check('the wish created a real reminder in the queue', async () => {
-    const body = await page.textContent('body');
-    if (!body.includes('Wish list: Ivory kaftan (size M)')) {
+    if (!(await page.textContent('body')).includes('Wish list: Ivory kaftan (size M)')) {
       throw new Error('no follow-up activity created for the wish');
     }
     return 'follow-up "Wish list: Ivory kaftan (size M)" created';
@@ -199,8 +206,9 @@ try {
   await check('marking it fulfilled closes the wish and its reminder', async () => {
     await page.click('button:has-text("Got it")');
     await page.waitForSelector('text=Fulfilled');
-    const body = await page.textContent('body');
-    if (/Reminder set for 14 Mar 2027/.test(body)) throw new Error('wish still open');
+    if (/Reminder set for 14 Mar 2027/.test(await page.textContent('body'))) {
+      throw new Error('wish still open');
+    }
     return 'moved to Fulfilled';
   });
 
@@ -208,8 +216,9 @@ try {
   console.log('\nCHANGE 4 — VIP flag');
 
   await check('a client with no recorded purchases can be marked VIP', async () => {
-    const body = await page.textContent('body');
-    if (!body.includes('Shopped 3+ times')) throw new Error('VIP affordance missing');
+    if (!(await page.textContent('body')).includes('Shopped 3+ times')) {
+      throw new Error('VIP affordance missing');
+    }
     await page.click('button:has-text("Mark as VIP")');
     await page.waitForSelector('text=Marked by the team');
     return 'VIP badge shown, labelled "Marked by the team"';
@@ -217,7 +226,7 @@ try {
 
   await check('the VIP badge shows on the client list', async () => {
     await page.goto(`${BASE}/people?q=${encodeURIComponent(RENAMED)}`);
-    const card = page.locator('li', { hasText: RENAMED }).first();
+    const card = page.locator('li').filter({ hasText: RENAMED }).first();
     if (!(await card.textContent()).includes('VIP')) throw new Error('no VIP badge on the card');
     return 'badge visible on the list card';
   });
@@ -235,21 +244,19 @@ try {
   await check('close control states what closing does', async () => {
     await page.click('summary:has-text("Close this client")');
     const body = await page.textContent('body');
-    const required = [
+    const missing = [
       'Closing does not delete her',
       'hidden from your active client list',
       'kept in the database',
       'still receives marketing messages',
       'reopen her',
-    ];
-    const missing = required.filter((t) => !body.includes(t));
+    ].filter((t) => !body.includes(t));
     if (missing.length) throw new Error(`missing copy: ${missing.join(' | ')}`);
     return 'all four points shown (hidden, kept, marketing, reopen)';
   });
 
   await check('the note outcome dropdown carries the same reassurance', async () => {
-    const body = await page.textContent('body');
-    if (!body.includes('Closing keeps her in the database')) {
+    if (!(await page.textContent('body')).includes('Closing keeps her in the database')) {
       throw new Error('reassurance missing beside the note outcome');
     }
     return 'shown under the note form too';
@@ -261,25 +268,28 @@ try {
     await page.waitForSelector('text=Asked us to stop');
 
     await page.goto(`${BASE}/people`);
-    const listed = await page.textContent('body');
-    if (listed.includes(RENAMED)) throw new Error('closed client still in the active list');
-
+    if ((await page.textContent('body')).includes(RENAMED)) {
+      throw new Error('closed client still in the active list');
+    }
     await page.goto(`${BASE}/people?q=${encodeURIComponent(RENAMED)}`);
-    const searched = await page.textContent('body');
-    if (!searched.includes(RENAMED)) throw new Error('closed client not findable by search');
+    if (!(await page.textContent('body')).includes(RENAMED)) {
+      throw new Error('closed client not findable by search');
+    }
     return 'hidden from the list, still found by search';
   });
 
   await check('a closed client can be reopened', async () => {
     await page.goto(profileUrl);
     await page.click('button:has-text("Reopen")');
-    await page.waitForSelector('button:has-text("Close this client"), summary:has-text("Close this client")');
+    await page.waitForSelector('summary:has-text("Close this client")');
     return 'back in play';
   });
 
+  await page.goto(profileUrl);
   await page.screenshot({ path: 'verify-profile.png', fullPage: true });
 } catch (err) {
-  fail('harness', err.message.split('\n')[0]);
+  results.push({ ok: false, name: 'harness', detail: err.message.split('\n')[0] });
+  console.log(`  FAIL  harness — ${err.message.split('\n')[0]}`);
   await page.screenshot({ path: 'verify-failure.png', fullPage: true }).catch(() => {});
 } finally {
   await browser.close();
