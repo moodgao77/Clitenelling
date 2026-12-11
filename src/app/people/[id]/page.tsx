@@ -9,15 +9,21 @@ import WhatsAppButton from '@/components/WhatsAppButton';
 import AssignOwner from '@/components/AssignOwner';
 import AssignSalesExecutive from '@/components/AssignSalesExecutive';
 import NotesLog from '@/components/NotesLog';
+import WishList from '@/components/WishList';
+import EditClientDetails from '@/components/EditClientDetails';
+import CloseClient from '@/components/CloseClient';
+import VipControl from '@/components/VipBadge';
 import {
   assignToMeAction,
   saveNotesAction,
   addActivityAction,
   addNoteAction,
   reopenClientAction,
+  syncVipFromPurchases,
 } from './actions';
 import { waLink, defaultMessage } from '@/lib/whatsapp';
 import { CLOSE_OUTCOME } from '@/lib/notes';
+import { looksLikeDummyPhone, phoneLabel } from '@/lib/client-record';
 import {
   SOURCE_LABEL,
   STAGES,
@@ -27,6 +33,7 @@ import {
   type Activity,
   type StageHistoryRow,
   type SalesExecutive,
+  type WishlistItem,
 } from '@/lib/types';
 
 const closedWhen = (iso: string) =>
@@ -55,6 +62,7 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
     { data: history },
     { data: ownerRow },
     { data: salesExecutives },
+    { data: wishes },
   ] = await Promise.all([
     supabase.from('orders').select('*').eq('person_id', id).order('ordered_at', { ascending: false }),
     supabase.from('activities').select('*').eq('person_id', id),
@@ -68,7 +76,18 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
       .eq('active', true)
       .order('sort_order')
       .returns<Pick<SalesExecutive, 'id' | 'name'>[]>(),
+    supabase
+      .from('wishlist_items')
+      .select('*')
+      .eq('person_id', id)
+      .order('created_at', { ascending: false })
+      .returns<WishlistItem[]>(),
   ]);
+
+  // Three or more purchases on record makes her a VIP, per the training rule.
+  // Done here so the flag follows orders arriving from the Shopify sync.
+  const purchaseCount = (orders ?? []).length;
+  await syncVipFromPurchases(person.id, purchaseCount);
 
   const isMine = !!me && person.owner_id === me.id;
   const isManager = me?.role === 'manager';
@@ -95,14 +114,25 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
         <h1 className="text-3xl font-semibold tracking-tight text-heading" dir="auto">
           {person.full_name || 'Unnamed'}
         </h1>
-        <p className="mt-1 text-muted" dir="ltr">
-          {person.phone_e164}
+        <p
+          className={`mt-1 ${person.phone_e164 ? 'text-muted' : 'text-muted italic'}`}
+          dir="ltr"
+        >
+          {phoneLabel(person.phone_e164)}
         </p>
         {person.source_detail && (
           <p className="mt-1 text-sm text-muted" dir="auto">
             Source: {person.source_detail}
           </p>
         )}
+        <div className="mt-3">
+          <VipControl
+            personId={person.id}
+            vip={person.vip}
+            purchaseCount={purchaseCount}
+          />
+        </div>
+
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <span className="rounded-full bg-chip px-3 py-1 text-xs font-medium uppercase tracking-wide text-chip-fg">
             Owner: {ownerLabel}
@@ -147,11 +177,26 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
         </div>
       )}
 
-      <div className="mb-7">
-        <WhatsAppButton
-          href={waLink(person.phone_e164, defaultMessage(person.full_name))}
+      <div className="mb-5">
+        <EditClientDetails
           personId={person.id}
+          fullName={person.full_name}
+          phone={person.phone_e164}
+          needsPhoneFix={looksLikeDummyPhone(person.phone_e164)}
         />
+      </div>
+
+      <div className="mb-7">
+        {person.phone_e164 ? (
+          <WhatsAppButton
+            href={waLink(person.phone_e164, defaultMessage(person.full_name))}
+            personId={person.id}
+          />
+        ) : (
+          <p className="rounded-xl border border-line bg-surface px-4 py-3 text-sm text-muted">
+            No number yet, so there is nothing to message. Add hers above when she shares it.
+          </p>
+        )}
       </div>
 
       <Section title="Stage">
@@ -191,7 +236,7 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
             </button>
           </div>
         </form>
-        <NotesLog activities={(activities ?? []) as Activity[]} />
+        <NotesLog personId={person.id} activities={(activities ?? []) as Activity[]} />
       </Section>
 
       <Section title="Preferences">
@@ -209,6 +254,10 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
             Save preferences
           </button>
         </form>
+      </Section>
+
+      <Section title="Wish list">
+        <WishList personId={person.id} items={wishes ?? []} />
       </Section>
 
       <Section title="Purchase history">
@@ -260,6 +309,12 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
           history={(history ?? []) as StageHistoryRow[]}
         />
       </Section>
+
+      {!person.closed_at && (
+        <Section title="Close">
+          <CloseClient personId={person.id} />
+        </Section>
+      )}
     </main>
   );
 }

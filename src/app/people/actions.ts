@@ -2,7 +2,7 @@
 
 import { redirect } from 'next/navigation';
 import { createServerSupabase } from '@/lib/supabase/server';
-import { normalizePhone } from '@/lib/phone';
+import { resolveIdentity } from '@/lib/client-record';
 import { mergePerson } from '@/lib/merge';
 import type { Source } from '@/lib/types';
 
@@ -11,9 +11,14 @@ const SOURCES: Source[] = ['whatsapp', 'instagram', 'walk_in', 'shopify', 'impor
 export type QuickAddState = { error: string } | undefined;
 
 /**
- * Quick-add. Phone is the identity: normalize, then match on phone_e164.
- * If a record already exists we MERGE (fill blanks, keep owner) rather than
- * create a duplicate. New records are owned by the signed-in associate.
+ * Quick-add. Phone is the identity where there is one: normalize, then match on
+ * phone_e164. If a record already exists we MERGE (fill blanks, keep owner)
+ * rather than create a duplicate. New records are owned by the signed-in
+ * associate.
+ *
+ * A phone number is optional — a walk-in who won't share her details is saved
+ * on her name alone. Such a record has no identity to match on, so it is always
+ * an insert; the team links her up later by editing in her number.
  */
 export async function addPerson(
   _prev: QuickAddState,
@@ -25,9 +30,8 @@ export async function addPerson(
   const sourceDetail = String(formData.get('source_detail') ?? '').trim();
   const note = String(formData.get('note') ?? '').trim();
 
-  if (!phoneRaw) return { error: 'Phone number is required.' };
-  const phone = normalizePhone(phoneRaw);
-  if (!phone.ok) return { error: phone.error };
+  const identity = resolveIdentity({ fullName, phoneRaw });
+  if (!identity.ok) return { error: identity.error };
   const src: Source = SOURCES.includes(source) ? source : 'walk_in';
 
   const supabase = await createServerSupabase();
@@ -36,18 +40,22 @@ export async function addPerson(
   } = await supabase.auth.getUser();
   if (!user) return { error: 'Your session expired. Please sign in again.' };
 
-  const { data: existing } = await supabase
-    .from('people')
-    .select('id, full_name, owner_id, notes')
-    .eq('phone_e164', phone.e164)
-    .maybeSingle();
+  // No number means nothing to match on, so never merge: two unnamed walk-ins
+  // are two people, which is exactly what the 97100000 workaround got wrong.
+  const { data: existing } = identity.phoneE164
+    ? await supabase
+        .from('people')
+        .select('id, full_name, owner_id, notes')
+        .eq('phone_e164', identity.phoneE164)
+        .maybeSingle()
+    : { data: null };
 
   let personId: string;
 
   if (existing) {
     const merged = mergePerson(
       { full_name: existing.full_name, owner_id: existing.owner_id, notes: existing.notes },
-      { full_name: fullName, owner_id: user.id, notes: '' },
+      { full_name: identity.fullName, owner_id: user.id, notes: '' },
     );
     const { error } = await supabase
       .from('people')
@@ -59,9 +67,9 @@ export async function addPerson(
     const { data: inserted, error } = await supabase
       .from('people')
       .insert({
-        full_name: fullName,
-        phone_e164: phone.e164,
-        phone_raw: phoneRaw,
+        full_name: identity.fullName,
+        phone_e164: identity.phoneE164,
+        phone_raw: identity.phoneRaw,
         source: src,
         source_detail: src === 'other' ? sourceDetail : '',
         owner_id: user.id,

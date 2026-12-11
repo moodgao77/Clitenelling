@@ -49,8 +49,10 @@ export type SalesExecutive = {
 export type Person = {
   id: string;
   full_name: string;
-  phone_e164: string;
-  phone_raw: string;
+  /** Null for walk-ins who would not share a number. Phone stays the merge
+   *  identity for every record that has one. */
+  phone_e164: string | null;
+  phone_raw: string | null;
   source: Source;
   source_detail: string;
   owner_id: string | null;
@@ -59,6 +61,9 @@ export type Person = {
   stage_changed_at: string;
   notes: string;
   shopify_customer_id: string | null;
+  /** Shopped three or more times. Set by hand, or automatically once three
+   *  orders are on record. */
+  vip: boolean;
   /** Set when the lead is closed out (e.g. not interested). Null = active. */
   closed_at: string | null;
   closed_reason: string;
@@ -96,4 +101,20 @@ export type StageHistoryRow = {
   from_stage: Stage | null;
   to_stage: Stage;
   changed_at: string;
+};
+
+/**
+ * A piece the client wants that the showroom could not give her on the day —
+ * typically her size being out of stock. The reminder is a linked `follow_up`
+ * activity so the wish surfaces in the Today queue.
+ */
+export type WishlistItem = {
+  id: string;
+  person_id: string;
+  piece: string;
+  size: string;
+  reminder_on: string | null;
+  activity_id: string | null;
+  fulfilled_at: string | null;
+  created_at: string;
 };

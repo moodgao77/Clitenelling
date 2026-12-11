@@ -7,7 +7,7 @@ import { completeReminder } from './home-actions';
 import StageBadge from '@/components/StageBadge';
 import type { Stage } from '@/lib/types';
 
-type Client = { id: string; full_name: string; phone_e164: string; stage: Stage };
+type Client = { id: string; full_name: string; phone_e164: string | null; stage: Stage };
 type Reminder = {
   id: string;
   title: string;

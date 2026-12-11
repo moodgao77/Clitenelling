@@ -36,3 +36,28 @@ export function overdueDays(iso: string) {
   const diff = new Date(startISO).getTime() - new Date(iso).getTime();
   return Math.max(0, Math.ceil(diff / 86_400_000));
 }
+
+const LOCAL_INPUT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2})?$/;
+
+/**
+ * A `datetime-local` input carries no timezone, and the associate setting it is
+ * standing in the showroom in Dubai. Read it as Dubai time (UTC+4, no DST) so a
+ * 10am reminder is due at 10am for her, rather than at 2pm — which is what
+ * handing the bare string to Postgres produced, since it resolves as UTC.
+ */
+export function dubaiLocalToISO(local: string | null | undefined): string | null {
+  const m = LOCAL_INPUT.exec((local ?? '').trim());
+  if (!m) return null;
+  const [, y, mo, d, h, min] = m;
+  const utcMs =
+    Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(min)) - DUBAI_OFFSET_MS;
+  return new Date(utcMs).toISOString();
+}
+
+/** The inverse, for pre-filling the edit form so a round-trip changes nothing. */
+export function isoToDubaiLocal(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return '';
+  return new Date(at.getTime() + DUBAI_OFFSET_MS).toISOString().slice(0, 16);
+}

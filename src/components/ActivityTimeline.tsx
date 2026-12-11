@@ -1,4 +1,9 @@
-import { completeActivityAction } from '@/app/people/[id]/actions';
+import {
+  completeActivityAction,
+  deleteReminderAction,
+  updateReminderAction,
+} from '@/app/people/[id]/actions';
+import { isoToDubaiLocal } from '@/lib/day';
 import { isConversationNote } from '@/lib/notes';
 import { type Activity, type StageHistoryRow, STAGE_META } from '@/lib/types';
 
@@ -84,23 +89,60 @@ export default function ActivityTimeline({
           <p className="eyebrow mb-2">Upcoming</p>
           <ul className="flex flex-col gap-2">
             {upcoming.map((a) => (
-              <li
-                key={a.id}
-                className="flex items-center gap-3 rounded-xl border border-line bg-gold-soft p-3"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-ink">{a.title}</p>
-                  <p className="text-xs text-gold">
-                    {TYPE_LABEL[a.type]} · {dueLabel(a.due_at!)}
-                  </p>
+              <li key={a.id} className="rounded-xl border border-line bg-gold-soft p-3">
+                <div className="flex items-center gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-ink" dir="auto">
+                      {a.title}
+                    </p>
+                    <p className="text-xs text-gold">
+                      {TYPE_LABEL[a.type]} · {dueLabel(a.due_at!)}
+                    </p>
+                  </div>
+                  <form action={completeActivityAction}>
+                    <input type="hidden" name="activityId" value={a.id} />
+                    <input type="hidden" name="personId" value={personId} />
+                    <button className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-fg">
+                      Done
+                    </button>
+                  </form>
                 </div>
-                <form action={completeActivityAction}>
-                  <input type="hidden" name="activityId" value={a.id} />
-                  <input type="hidden" name="personId" value={personId} />
-                  <button className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-fg">
-                    Done
-                  </button>
-                </form>
+
+                {/* Reminders set on the wrong day or the wrong client used to be
+                    permanent. Change the wording or the date, or drop it. */}
+                <details className="mt-2">
+                  <summary className="cursor-pointer text-xs text-muted">
+                    Edit reminder
+                  </summary>
+                  <form action={updateReminderAction} className="mt-2 flex flex-col gap-2">
+                    <input type="hidden" name="activityId" value={a.id} />
+                    <input type="hidden" name="personId" value={personId} />
+                    <input
+                      name="title"
+                      defaultValue={a.title}
+                      dir="auto"
+                      className="h-10 rounded-lg border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-gold"
+                    />
+                    <input
+                      name="dueAt"
+                      type="datetime-local"
+                      defaultValue={isoToDubaiLocal(a.due_at)}
+                      className="h-10 rounded-lg border border-line bg-surface px-3 text-sm text-ink"
+                    />
+                    <div className="flex items-center justify-end gap-2">
+                      <button className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-fg">
+                        Save reminder
+                      </button>
+                    </div>
+                  </form>
+                  <form action={deleteReminderAction} className="mt-1.5 flex justify-end">
+                    <input type="hidden" name="activityId" value={a.id} />
+                    <input type="hidden" name="personId" value={personId} />
+                    <button className="rounded-lg border border-line px-3 py-1.5 text-xs text-muted">
+                      Delete reminder
+                    </button>
+                  </form>
+                </details>
               </li>
             ))}
           </ul>

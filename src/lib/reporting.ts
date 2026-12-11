@@ -65,7 +65,7 @@ export type FunnelHistoryRow = {
 };
 export type FunnelDrilldownPerson = Pick<
   Person,
-  'id' | 'full_name' | 'phone_e164' | 'stage' | 'sales_executive_id'
+  'id' | 'full_name' | 'phone_e164' | 'stage' | 'sales_executive_id' | 'vip'
 >;
 export type FunnelDrilldownRow = {
   person_id: string;

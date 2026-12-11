@@ -15,7 +15,7 @@ const day = (iso: string | null) =>
 type Person = {
   id: string;
   full_name: string;
-  phone_e164: string;
+  phone_e164: string | null;
   source: Source;
   source_detail: string;
   owner_id: string | null;
@@ -90,7 +90,7 @@ export async function GET() {
     lines.push(
       row([
         p.full_name,
-        p.phone_e164,
+        p.phone_e164 ?? '',
         SOURCE_LABEL[p.source],
         p.source_detail,
         p.owner_id ? nameById.get(p.owner_id) ?? 'Unknown' : 'Unassigned',

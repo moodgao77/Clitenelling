@@ -31,20 +31,22 @@ export default function NewPersonPage() {
           />
         </label>
 
-        <label className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium">
-            Phone <span className="text-danger">*</span>
-          </span>
+<label className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium">Phone</span>
           <input
             name="phone"
             type="tel"
             inputMode="tel"
             autoComplete="tel"
-            required
             placeholder="050 123 4567"
             dir="ltr"
             className="h-12 rounded-xl border border-line bg-surface px-4 text-base text-ink outline-none transition-colors focus:border-gold"
           />
+          {/* Walk-ins who won't share a number were being saved as 97100000,
+              which collided one walk-in into the next. */}
+          <span className="text-xs text-muted">
+            Leave empty if she would rather not share it — a name is enough.
+          </span>
         </label>
 
         <div className="flex flex-col gap-1.5">

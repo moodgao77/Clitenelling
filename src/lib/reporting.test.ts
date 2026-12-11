@@ -59,6 +59,7 @@ function person(id: string, salesExecutiveId: string | null) {
     phone_e164: '+971500000000',
     stage: 'contacted' as const,
     sales_executive_id: salesExecutiveId,
+    vip: false,
   };
 }
 

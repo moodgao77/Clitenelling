@@ -16,7 +16,10 @@ import Link from 'next/link';
 
 const isDate = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
-type PeopleListPerson = Pick<Person, 'id' | 'full_name' | 'phone_e164' | 'stage' | 'sales_executive_id'>;
+type PeopleListPerson = Pick<
+  Person,
+  'id' | 'full_name' | 'phone_e164' | 'stage' | 'sales_executive_id'
+> & { vip?: boolean };
 
 export default async function PeoplePage({
   searchParams,
@@ -56,7 +59,9 @@ export default async function PeoplePage({
     const { startISO, endISO } = rangeBounds(from, to);
     const { data } = await supabase
       .from('stage_history')
-      .select('person_id, people:person_id (id, full_name, phone_e164, stage, sales_executive_id)')
+      .select(
+        'person_id, people:person_id (id, full_name, phone_e164, stage, sales_executive_id, vip)',
+      )
       .eq('to_stage', funnelStage)
       .not('from_stage', 'is', null)
       .gte('changed_at', startISO)
@@ -69,13 +74,13 @@ export default async function PeoplePage({
       people = people.filter(
         (p) =>
           p.full_name.toLowerCase().includes(cleaned) ||
-          p.phone_e164.toLowerCase().includes(cleaned),
+          (p.phone_e164 ?? '').toLowerCase().includes(cleaned),
       );
     }
   } else {
     let query = supabase
       .from('people')
-      .select('id, full_name, phone_e164, stage, owner_id, sales_executive_id')
+      .select('id, full_name, phone_e164, stage, owner_id, sales_executive_id, vip')
       .order('updated_at', { ascending: false })
       .limit(200);
 
