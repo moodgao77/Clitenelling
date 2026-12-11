@@ -48,6 +48,16 @@ const addActivityForm = () =>
 const wishForm = () => page.locator('form').filter({ has: page.locator('input[name="piece"]') });
 const reminderCard = (text) => page.locator('li').filter({ hasText: text }).first();
 
+// A <details> stays open across a server action, so clicking its summary again
+// would close it. Open it only when it is actually closed.
+async function ensureOpen(summary) {
+  const details = summary.locator('..');
+  if (!(await details.evaluate((el) => el.open))) await summary.click();
+  return details;
+}
+const sectionSummary = (label, scope = page) =>
+  scope.locator(`summary:has-text("${label}")`).first();
+
 try {
   await page.goto(`${BASE}/login`);
   await page.fill('input[name="email"]', EMAIL);
@@ -92,10 +102,16 @@ try {
   await check('refuses a record with neither name nor phone', async () => {
     await page.goto(`${BASE}/people/new`);
     await page.click('button[type="submit"]');
-    await page.waitForSelector('[role="alert"]');
-    const msg = (await page.textContent('[role="alert"]')).trim();
-    if (!/name or a phone/i.test(msg)) throw new Error(`unexpected error: ${msg}`);
-    return msg;
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll('[role="alert"]')].some((n) => n.textContent.trim()),
+    );
+    const msgs = (await page.locator('[role="alert"]').allTextContents())
+      .map((t) => t.trim())
+      .filter(Boolean);
+    if (!msgs.some((m) => /name or a phone/i.test(m))) {
+      throw new Error(`unexpected error: ${JSON.stringify(msgs)}`);
+    }
+    return msgs.find((m) => /name or a phone/i.test(m));
   });
 
   // ================================================== 1. editing after saving
@@ -103,7 +119,7 @@ try {
 
   await check('renames a client', async () => {
     await page.goto(profileUrl);
-    await page.click('summary:has-text("Edit name or number")');
+    await ensureOpen(sectionSummary('Edit name or number'));
     await page.fill('input[name="full_name"]', RENAMED);
     await page.click('button:has-text("Save changes")');
     await page.waitForSelector(`h1:has-text("${RENAMED}")`);
@@ -111,7 +127,7 @@ try {
   });
 
   await check('adds a phone number to a client saved without one', async () => {
-    await page.click('summary:has-text("Edit name or number")');
+    await ensureOpen(sectionSummary('Edit name or number'));
     await page.fill('input[name="phone"]', '0509998877');
     await page.click('button:has-text("Save changes")');
     await page.waitForSelector('text=+971509998877');
@@ -130,7 +146,7 @@ try {
 
   await check('edits that note', async () => {
     const card = noteCard('First call: wants ivory');
-    await card.locator('summary:text-is("Edit")').click();
+    await ensureOpen(card.locator('summary:text-is("Edit")').first());
     await card.locator('textarea[name="body"]').fill('Corrected: wants ivory, size L.');
     await card.locator('button:has-text("Save note")').click();
     await page.waitForSelector('text=Corrected: wants ivory, size L.');
@@ -145,14 +161,14 @@ try {
     await addNoteForm().locator('button:has-text("Save note")').click();
     await page.waitForSelector('text=Note to be deleted.');
     const card = noteCard('Note to be deleted.');
-    await card.locator('summary:text-is("Edit")').click();
+    await ensureOpen(card.locator('summary:text-is("Edit")').first());
     await card.locator('button:has-text("Delete this note")').click();
     await page.waitForSelector('text=Note to be deleted.', { state: 'detached' });
     return 'note removed';
   });
 
   await check('adds a reminder, then reschedules it keeping the time', async () => {
-    await page.click('summary:has-text("Add follow-up or note")');
+    await ensureOpen(sectionSummary('Add follow-up or note'));
     const form = addActivityForm();
     await form.locator('input[name="title"]').fill('Call about Eid collection');
     await form.locator('input[name="dueAt"]').fill('2027-02-10T10:00');
@@ -160,7 +176,7 @@ try {
     await page.waitForSelector('text=Call about Eid collection');
 
     const card = reminderCard('Call about Eid collection');
-    await card.locator('summary:has-text("Edit reminder")').click();
+    await ensureOpen(sectionSummary('Edit reminder', card));
     const shown = await card.locator('input[name="dueAt"]').inputValue();
     if (!shown.startsWith('2027-02-10T10:00')) {
       throw new Error(`reminder time shifted on edit: showed ${shown}`);
@@ -173,7 +189,7 @@ try {
 
   await check('deletes a reminder', async () => {
     const card = reminderCard('Call about Ramadan collection');
-    await card.locator('summary:has-text("Edit reminder")').click();
+    await ensureOpen(sectionSummary('Edit reminder', card));
     await card.locator('button:has-text("Delete reminder")').click();
     await page.waitForSelector('text=Call about Ramadan collection', { state: 'detached' });
     return 'reminder removed';
@@ -183,7 +199,7 @@ try {
   console.log('\nCHANGE 3 — wish list');
 
   await check('adds a piece, size and reminder date', async () => {
-    await page.click('summary:has-text("Add a piece she is waiting for")');
+    await ensureOpen(sectionSummary('Add a piece she is waiting for'));
     const form = wishForm();
     await form.locator('input[name="piece"]').fill('Ivory kaftan');
     await form.locator('input[name="size"]').fill('M');
@@ -224,6 +240,18 @@ try {
     return 'VIP badge shown, labelled "Marked by the team"';
   });
 
+  await check('a client with three recorded orders becomes VIP by herself', async () => {
+    await page.goto(`${BASE}/people?q=Reem`);
+    await page.click('a:has-text("Reem Saleh")');
+    await page.waitForURL(/\/people\/[0-9a-f-]{36}/);
+    const body = await page.textContent('body');
+    if (!body.includes('purchases on record')) throw new Error('not auto-promoted');
+    if (body.includes('Mark as VIP')) throw new Error('still offering to mark her');
+    if (body.includes('Remove VIP')) throw new Error('an earned VIP should not be removable');
+    await page.goto(profileUrl);
+    return '3 orders -> VIP automatically, not manually removable';
+  });
+
   await check('the VIP badge shows on the client list', async () => {
     await page.goto(`${BASE}/people?q=${encodeURIComponent(RENAMED)}`);
     const card = page.locator('li').filter({ hasText: RENAMED }).first();
@@ -242,7 +270,7 @@ try {
   console.log('\nCHANGE 5 — close button explains itself');
 
   await check('close control states what closing does', async () => {
-    await page.click('summary:has-text("Close this client")');
+    await ensureOpen(sectionSummary('Close this client'));
     const body = await page.textContent('body');
     const missing = [
       'Closing does not delete her',
