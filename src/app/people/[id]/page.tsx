@@ -235,6 +235,12 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
               Save note
             </button>
           </div>
+          {/* Most closing happens from the dropdown above, so the reassurance
+              belongs here too, not only on the Close control at the bottom. */}
+          <p className="text-xs text-muted">
+            Closing keeps her in the database and she still gets marketing messages — it only
+            hides her from your active list.
+          </p>
         </form>
         <NotesLog personId={person.id} activities={(activities ?? []) as Activity[]} />
       </Section>
